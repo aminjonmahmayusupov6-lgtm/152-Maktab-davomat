@@ -34,7 +34,7 @@ const LESSONS = [
   ["08:30","09:15"],["09:20","10:05"],["10:10","10:55"],
   ["11:10","11:55"],["12:00","12:45"],["12:50","13:35"],["13:40","14:25"]
 ];
-const ROLES = ["director","zavuch","teacher","homeroom","student","parent"];
+const ROLES = ["creator","director","zavuch","teacher","homeroom","student","parent"];
 const STATUSES = ["Keldi","Kelmagan","Kechikdi","Sababli"];
 const userSafe = u => ({ id: u.id, username: u.username, role: u.role === "admin" ? "director" : u.role, studentId: u.student_id, mustChangePassword: u.must_change_password });
 const requireAuth = (req,res,next) => req.session.user ? next() : res.status(401).json({error:"Tizimga kiring"});
@@ -62,7 +62,7 @@ async function initDb() {
     );
     ALTER TABLE dp_users DROP CONSTRAINT IF EXISTS dp_users_role_check;
     UPDATE dp_users SET role='director' WHERE role='admin';
-    ALTER TABLE dp_users ADD CONSTRAINT dp_users_role_check CHECK (role IN ('director','zavuch','teacher','homeroom','student','parent'));
+    ALTER TABLE dp_users ADD CONSTRAINT dp_users_role_check CHECK (role IN ('creator','director','zavuch','teacher','homeroom','student','parent'));
     CREATE TABLE IF NOT EXISTS dp_attendance (
       id BIGSERIAL PRIMARY KEY, student_id BIGINT NOT NULL REFERENCES dp_students(id) ON DELETE CASCADE,
       attendance_date DATE NOT NULL, lesson_hour SMALLINT NOT NULL CHECK (lesson_hour BETWEEN 1 AND 7),
@@ -117,14 +117,14 @@ async function initDb() {
   `);
 }
 app.get("/health",(req,res)=>res.json({ok:true,app:"DAVOMAT PRO",school:"152-maktab"}));
-app.get("/api/setup-status",async(req,res)=>{const q=await pool.query("SELECT EXISTS(SELECT 1 FROM dp_users WHERE role='director') AS ready");res.json({needsSetup:!q.rows[0].ready});});
+app.get("/api/setup-status",async(req,res)=>{const q=await pool.query("SELECT EXISTS(SELECT 1 FROM dp_users WHERE role='creator') AS ready");res.json({needsSetup:!q.rows[0].ready});});
 app.post("/api/setup",loginLimiter,async(req,res)=>{
   if(!process.env.ADMIN_SETUP_KEY||req.body.setupKey!==process.env.ADMIN_SETUP_KEY)return res.status(403).json({error:"Sozlash kaliti noto‘g‘ri"});
-  if((await pool.query("SELECT 1 FROM dp_users WHERE role='director' LIMIT 1")).rowCount)return res.status(409).json({error:"Direktor hisobi allaqachon yaratilgan"});
+  if((await pool.query("SELECT 1 FROM dp_users WHERE role='creator' LIMIT 1")).rowCount)return res.status(409).json({error:"Yaratuvchi hisobi allaqachon yaratilgan"});
   const username=clean(req.body.username).toLowerCase(),password=String(req.body.password||"");
   if(!/^[a-z0-9._-]{3,30}$/.test(username)||password.length<10)return res.status(400).json({error:"Login kamida 3, parol kamida 10 belgidan iborat bo‘lsin"});
-  const hash=await bcrypt.hash(password,12),q=await pool.query("INSERT INTO dp_users(username,password_hash,role) VALUES($1,$2,'director') RETURNING *",[username,hash]);
-  req.session.user=userSafe(q.rows[0]);await audit(q.rows[0].id,"director_setup");res.json({user:req.session.user});
+  const hash=await bcrypt.hash(password,12),q=await pool.query("INSERT INTO dp_users(username,password_hash,role) VALUES($1,$2,'creator') RETURNING *",[username,hash]);
+  req.session.user=userSafe(q.rows[0]);await audit(q.rows[0].id,"creator_setup");res.json({user:req.session.user});
 });
 app.post("/api/login",loginLimiter,async(req,res)=>{
   const username=clean(req.body.username).toLowerCase(),q=await pool.query("SELECT * FROM dp_users WHERE username=$1",[username]);
@@ -161,8 +161,9 @@ app.patch("/api/students/:id",requireAuth,allow("director","zavuch"),async(req,r
 });
 app.post("/api/accounts",requireAuth,allow("director","zavuch"),async(req,res)=>{
   const role=clean(req.body.role),name=clean(req.body.name),base=slug(clean(req.body.username)||name),cls=clean(req.body.className);
-  if(!["zavuch","teacher","homeroom","parent"].includes(role)||!base)return res.status(400).json({error:"Hisob turi yoki login noto‘g‘ri"});
+  if(!["director","zavuch","teacher","homeroom","parent"].includes(role)||!base)return res.status(400).json({error:"Hisob turi yoki login noto‘g‘ri"});
   if(role==="homeroom"&&!CLASSES.includes(cls))return res.status(400).json({error:"Sinf rahbari uchun sinfni tanlang"});
+  if(role==="director"&&req.session.user.role!=="creator")return res.status(403).json({error:"Direktor hisobini faqat yaratuvchi yaratadi"});
   if(req.session.user.role==="zavuch"&&role==="zavuch")return res.status(403).json({error:"Zavuch boshqa zavuch hisobi yarata olmaydi"});
   const username=await makeUsername(base),temporaryPassword=crypto.randomBytes(12).toString("base64url"),hash=await bcrypt.hash(temporaryPassword,12);
   const q=await pool.query("INSERT INTO dp_users(username,password_hash,role,must_change_password) VALUES($1,$2,$3,TRUE) RETURNING id,username,role",[username,hash,role]);
