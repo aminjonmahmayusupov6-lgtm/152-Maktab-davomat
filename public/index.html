@@ -1,67 +1,15 @@
 <!doctype html>
-<html lang="uz">
-<head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#080d1b"><title>DAVOMAT PRO</title>
-  <link rel="stylesheet" href="/style.css">
-</head>
-<body>
-  <div class="ambient"></div>
-  <main class="shell">
-    <header class="topbar">
-      <a class="brand" href="#"><span class="brand-mark">DP</span><span><b>DAVOMAT PRO</b><small>SMART ATTENDANCE SYSTEM</small></span></a>
-      <div class="top-actions"><span class="live-dot">TIZIM ONLINE</span><button id="logoutBtn" class="btn ghost hidden">Chiqish</button></div>
-    </header>
-    <section id="authView" class="auth-layout">
-      <div class="hero-copy"><div class="eyebrow">● SCHOOL MANAGEMENT</div><h1>Davomatni<br><span>aqlli boshqaring.</span></h1><p>Har bir dars, har bir o‘quvchi va har bir natija — bitta zamonaviy boshqaruv panelida.</p><div class="feature-row"><span>⚡ Tezkor</span><span>◈ Xavfsiz</span><span>▦ Cheklanmagan</span></div></div>
-      <div class="panel auth-panel">
-        <div class="panel-head"><div><div class="eyebrow">XUSH KELIBSIZ</div><h2 id="authTitle">Tizimga kirish</h2></div><div class="panel-icon">↗</div></div>
-        <form id="loginForm" class="form">
-          <label>Login<input id="loginUser" autocomplete="username" placeholder="Loginni kiriting" required></label>
-          <label>Parol<input id="loginPass" type="password" autocomplete="current-password" placeholder="Parolni kiriting" required></label>
-          <button class="btn primary full" type="submit">Kirish <span>→</span></button>
-        </form>
-        <form id="setupForm" class="form hidden">
-          <p class="muted">Birinchi marta kirishda administrator hisobini yarating.</p>
-          <label>Sozlash kaliti<input id="setupKey" type="password" required></label>
-          <label>Admin login<input id="setupUser" autocomplete="username" required></label>
-          <label>Admin parol (kamida 10 belgi)<input id="setupPass" type="password" minlength="10" required></label>
-          <button class="btn primary full" type="submit">Admin hisobini yaratish →</button>
-        </form>
-        <p id="authError" class="error"></p>
-      </div>
-    </section>
-    <section id="appView" class="hidden">
-      <div class="welcome"><div><div class="eyebrow">BOSHQARUV MARKAZI</div><h1 id="welcomeTitle">Umumiy ko‘rinish</h1><p id="welcomeSub" class="muted">Davomat jarayonini boshqaring</p></div><div class="date-chip" id="todayLabel"></div></div>
-      <div id="passwordNotice" class="notice hidden">Xavfsizlik uchun vaqtinchalik parolni almashtiring.</div>
-      <section id="adminView">
-        <div class="stats-grid" id="statsGrid">
-          <article class="stat-card"><span>JAMI O‘QUVCHI</span><strong id="totalCount">—</strong><small>Faol o‘quvchilar</small></article>
-          <article class="stat-card"><span>🟢 KELDI</span><strong id="cameCount">0</strong><small>Bugungi belgilangan</small></article>
-          <article class="stat-card"><span>🔴 KELMADI</span><strong id="absentCount">0</strong><small>Bugungi belgilangan</small></article>
-          <article class="stat-card"><span>🟡 KECHIKDI</span><strong id="lateCount">0</strong><small>Bugungi belgilangan</small></article>
-        </div>
-        <div class="tabs"><button class="tab active" data-tab="attendance">Davomat</button><button class="tab" data-tab="students">O‘quvchilar</button></div>
-        <div id="attendanceTab" class="panel content-panel">
-          <div class="section-heading"><div><div class="eyebrow">DARS NAZORATI</div><h2>Soatlik davomat</h2></div><button id="refreshAttendance" class="btn ghost">↻ Yangilash</button></div>
-          <div class="toolbar"><label>Sana<input type="date" id="attendanceDate"></label><label>Dars soati<select id="lessonHour"></select></label><div class="toolbar-spacer"></div><button id="markAll" class="btn ghost">Barchasini keldi</button></div>
-          <div id="attendanceList" class="attendance-list"><div class="empty">Davomat yuklanmoqda...</div></div>
-          <div class="save-row"><span id="attendanceHint" class="muted">Holatlarni belgilang va saqlang.</span><button id="saveAttendance" class="btn primary">Davomatni saqlash →</button></div>
-        </div>
-        <div id="studentsTab" class="panel content-panel hidden">
-          <div class="section-heading"><div><div class="eyebrow">SINF RO‘YXATI</div><h2>O‘quvchilar</h2></div><span id="studentTotal" class="count-pill">0 nafar</span></div>
-          <form id="addStudentForm" class="add-student"><input id="newSurname" placeholder="Familiya" required><input id="newGiven" placeholder="Ism" required><input id="newClass" placeholder="Sinf" value="8-A"><button class="btn primary">+ Qo‘shish</button></form>
-          <div id="studentsList" class="students-list"></div>
-        </div>
-      </section>
-      <section id="studentView" class="panel content-panel hidden">
-        <div class="section-heading"><div><div class="eyebrow">SHAXSIY KABINET</div><h2>Mening davomatim</h2></div></div>
-        <div id="myAttendance" class="students-list"></div>
-      </section>
-    </section>
-    <div id="passwordModal" class="modal hidden"><form id="passwordForm" class="panel modal-card"><div class="eyebrow">HISOB XAVFSIZLIGI</div><h2>Parolni almashtirish</h2><label>Yangi parol<input id="newPassword" type="password" minlength="10" required></label><button class="btn primary full">Saqlash</button><p id="passwordError" class="error"></p></form></div>
-    <div id="toast" class="toast"></div>
-    <footer>DAVOMAT PRO <span>•</span> SMART SCHOOL PLATFORM</footer>
-  </main>
-  <script src="/app.js"></script>
-</body></html>
+<html lang="uz"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#080d1b"><meta name="description" content="152-maktab uchun DAVOMAT PRO elektron davomat platformasi"><title>DAVOMAT PRO — 152-maktab</title><link rel="stylesheet" href="/style.css"></head>
+<body><div class="ambient"></div><main class="shell">
+<header class="topbar"><a class="brand" href="#"><span class="brand-mark">DP</span><span><b>DAVOMAT PRO</b><small>152-MAKTAB · SMART ATTENDANCE</small></span></a><div class="top-actions"><span class="live-dot">TIZIM</span><button id="logoutBtn" class="btn ghost hidden">Chiqish</button></div></header>
+<section id="authView" class="auth-layout"><div class="hero-copy"><div class="eyebrow">152-MAKTAB · ERTALABKI SMENA</div><h1>Davomatni<br><span>aqlli boshqaring.</span></h1><p>5–11-sinflar uchun soatlik va kunlik davomat, o‘qituvchi jadvali va ota-onalar eslatmalari — yagona platformada.</p><div class="feature-row"><span>⚡ 7 ta dars</span><span>◈ Nazorat</span><span>▦ 14 ta sinf</span></div></div>
+<div class="panel auth-panel"><div class="panel-head"><div><div class="eyebrow">XUSH KELIBSIZ</div><h2 id="authTitle">Tizimga kirish</h2></div><div class="panel-icon">↗</div></div>
+<form id="loginForm" class="form"><label>Login<input id="loginUser" autocomplete="username" required placeholder="Login"></label><label>Parol<input id="loginPass" type="password" autocomplete="current-password" required placeholder="Parol"></label><button class="btn primary full">Kirish <span>→</span></button></form>
+<form id="setupForm" class="form hidden"><p class="muted">Birinchi ishga tushirish: direktor hisobini yarating.</p><label>Sozlash kaliti<input id="setupKey" type="password" required></label><label>Direktor login<input id="setupUser" required></label><label>Parol (kamida 10 belgi)<input id="setupPass" type="password" minlength="10" required></label><button class="btn primary full">Direktor hisobini yaratish →</button></form><p id="authError" class="error"></p></div></section>
+<section id="appView" class="hidden"><div class="welcome"><div><div class="eyebrow" id="roleLabel">BOSHQARUV MARKAZI</div><h1 id="welcomeTitle">DAVOMAT PRO</h1><p id="welcomeSub" class="muted"></p></div><div id="todayLabel" class="date-chip"></div></div><div id="passwordNotice" class="notice hidden">Xavfsizlik uchun vaqtinchalik parolni almashtiring.</div>
+<div id="statsGrid" class="stats-grid hidden"><article class="stat-card"><span>FAOL O‘QUVCHI</span><strong id="totalCount">0</strong><small>Ro‘yxatdagi o‘quvchilar</small></article><article class="stat-card"><span>SINFLAR</span><strong id="classCount">14</strong><small>5–11 A/B</small></article><article class="stat-card"><span>🟢 KELDI</span><strong id="cameCount">0</strong><small>Bugungi soatlik qayd</small></article><article class="stat-card"><span>🔴 KELMADI</span><strong id="absentCount">0</strong><small>Bugungi soatlik qayd</small></article></div>
+<nav id="navTabs" class="tabs"></nav>
+<section id="dashboard" class="panel content-panel"><div class="empty">Bo‘limni tanlang.</div></section>
+</section>
+<div id="passwordModal" class="modal hidden"><form id="passwordForm" class="panel modal-card"><div class="eyebrow">HISOB XAVFSIZLIGI</div><h2>Parolni almashtirish</h2><label>Yangi parol<input id="newPassword" type="password" minlength="10" required></label><button class="btn primary full">Saqlash</button><p id="passwordError" class="error"></p></form></div>
+<div id="toast" class="toast"></div><footer>DAVOMAT PRO <span>•</span> 152-MAKTAB</footer></main><script src="/app.js"></script></body></html>
