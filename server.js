@@ -134,6 +134,11 @@ app.post("/api/password",requireAuth,async(req,res)=>{
   req.session.user.mustChangePassword=false;await audit(req.session.user.id,"password_changed");res.json({ok:true});
 });
 app.get("/api/classes",requireAuth,(req,res)=>res.json({classes:CLASSES,lessons:LESSONS.map((t,i)=>({hour:i+1,start:t[0],end:t[1]}))}));
+app.get("/api/my-class",requireAuth,async(req,res)=>{
+  if(req.session.user.role==="homeroom"){const q=await pool.query("SELECT class_name FROM dp_homerooms WHERE teacher_id=$1",[req.session.user.id]);return res.json({className:q.rows[0]?.class_name||null});}
+  if(req.session.user.role==="student"){const q=await pool.query("SELECT class_name FROM dp_students WHERE id=$1",[req.session.user.studentId]);return res.json({className:q.rows[0]?.class_name||null});}
+  res.json({className:null});
+});
 app.get("/api/students",requireAuth,allow("director","zavuch"),async(req,res)=>{
   const q=await pool.query(\`SELECT s.id,s.surname,s.given_name,s.class_name,s.active,u.username,(u.id IS NOT NULL) AS has_account
   FROM dp_students s LEFT JOIN dp_users u ON u.student_id=s.id ORDER BY s.class_name,s.surname,s.given_name\`);
