@@ -36,8 +36,8 @@ const LESSONS = [
 ];
 const ROLES = ["creator","director","zavuch","teacher","homeroom","student","parent"];
 const STATUSES = ["Keldi","Kelmagan","Kechikdi","Sababli"];
-const userSafe = u => ({ id: u.id, username: u.username, role: u.role === "admin" ? "director" : u.role, studentId: u.student_id, mustChangePassword: u.must_change_password });
-const requireAuth = (req,res,next) => req.session.user ? next() : res.status(401).json({error:"Tizimga kiring"});
+const userSafe = u => ({ id: u.id, username: u.username, role: u.role === "admin" ? "director" : u.role, studentId: u.student_id, mustChangeCredentials: u.must_change_password });
+const requireAuth = (req,res,next) => { if(!req.session.user)return res.status(401).json({error:"Tizimga kiring"}); if(req.session.user.mustChangePassword&&!["/api/me","/api/credentials","/api/logout"].includes(req.path))return res.status(428).json({error:"Avval bir martalik login va parolni almashtiring"}); next(); };
 const allow = (...roles) => (req,res,next) => roles.includes(req.session.user?.role) ? next() : res.status(403).json({error:"Bu amal uchun ruxsat yo‘q"});
 const clean = v => String(v ?? "").trim();
 const validDate = v => /^\d{4}-\d{2}-\d{2}$/.test(v);
@@ -133,10 +133,15 @@ app.post("/api/login",loginLimiter,async(req,res)=>{
 });
 app.post("/api/logout",requireAuth,(req,res)=>req.session.destroy(()=>res.json({ok:true})));
 app.get("/api/me",requireAuth,(req,res)=>res.json({user:req.session.user}));
-app.post("/api/password",requireAuth,async(req,res)=>{
-  const password=String(req.body.password||"");if(password.length<10)return res.status(400).json({error:"Yangi parol kamida 10 belgi bo‘lsin"});
-  const hash=await bcrypt.hash(password,12);await pool.query("UPDATE dp_users SET password_hash=$1,must_change_password=FALSE WHERE id=$2",[hash,req.session.user.id]);
-  req.session.user.mustChangePassword=false;await audit(req.session.user.id,"password_changed");res.json({ok:true});
+app.post("/api/credentials",requireAuth,async(req,res)=>{
+  const username=clean(req.body.username).toLowerCase(),password=String(req.body.password||"");
+  if(!/^[a-z0-9._-]{3,30}$/.test(username))return res.status(400).json({error:"Yangi login 3–30 ta belgi: lotin harflari, raqam, nuqta, _ yoki -"});
+  if(password.length<10)return res.status(400).json({error:"Yangi parol kamida 10 belgi bo‘lsin"});
+  const taken=await pool.query("SELECT 1 FROM dp_users WHERE username=$1 AND id<>$2",[username,req.session.user.id]);
+  if(taken.rowCount)return res.status(409).json({error:"Bu login band. Boshqasini tanlang."});
+  const hash=await bcrypt.hash(password,12);
+  const q=await pool.query("UPDATE dp_users SET username=$1,password_hash=$2,must_change_password=FALSE WHERE id=$3 RETURNING *",[username,hash,req.session.user.id]);
+  req.session.user=userSafe(q.rows[0]);await audit(q.rows[0].id,"first_login_credentials_changed");res.json({user:req.session.user});
 });
 app.get("/api/classes",requireAuth,(req,res)=>res.json({classes:CLASSES,lessons:LESSONS.map((t,i)=>({hour:i+1,start:t[0],end:t[1]}))}));
 app.get("/api/my-class",requireAuth,async(req,res)=>{
@@ -165,7 +170,7 @@ app.post("/api/accounts",requireAuth,allow("creator","director","zavuch"),async(
   if(role==="homeroom"&&!CLASSES.includes(cls))return res.status(400).json({error:"Sinf rahbari uchun sinfni tanlang"});
   if(role==="director"&&req.session.user.role!=="creator")return res.status(403).json({error:"Direktor hisobini faqat yaratuvchi yaratadi"});
   if(req.session.user.role==="zavuch"&&role==="zavuch")return res.status(403).json({error:"Zavuch boshqa zavuch hisobi yarata olmaydi"});
-  const username=await makeUsername(base),temporaryPassword=crypto.randomBytes(12).toString("base64url"),hash=await bcrypt.hash(temporaryPassword,12);
+  const rolePrefix={director:"dir",zavuch:"zav",teacher:"tch",homeroom:"hr",parent:"par"}[role];const username=await makeUsername(rolePrefix+"-"+crypto.randomBytes(5).toString("hex")),temporaryPassword=crypto.randomBytes(12).toString("base64url"),hash=await bcrypt.hash(temporaryPassword,12);
   const q=await pool.query("INSERT INTO dp_users(username,password_hash,role,must_change_password) VALUES($1,$2,$3,TRUE) RETURNING id,username,role",[username,hash,role]);
   if(role==="homeroom"){await pool.query("INSERT INTO dp_homerooms(class_name,teacher_id) VALUES($1,$2) ON CONFLICT(class_name) DO UPDATE SET teacher_id=EXCLUDED.teacher_id",[cls,q.rows[0].id]);}
   if(role==="parent"&&Number(req.body.studentId))await pool.query("INSERT INTO dp_parent_links(parent_id,student_id) VALUES($1,$2) ON CONFLICT DO NOTHING",[q.rows[0].id,Number(req.body.studentId)]);
@@ -174,7 +179,7 @@ app.post("/api/accounts",requireAuth,allow("creator","director","zavuch"),async(
 app.post("/api/students/:id/credentials",requireAuth,allow("creator","director","zavuch"),async(req,res)=>{
   const id=Number(req.params.id),s=await pool.query("SELECT * FROM dp_students WHERE id=$1 AND active=TRUE",[id]);if(!s.rowCount)return res.status(404).json({error:"O‘quvchi topilmadi"});
   if((await pool.query("SELECT 1 FROM dp_users WHERE student_id=$1",[id])).rowCount)return res.status(409).json({error:"Bu o‘quvchiga login oldin yaratilgan"});
-  const username=await makeUsername(slug(s.rows[0].surname+"."+s.rows[0].given_name)||"student"+id),temporaryPassword=crypto.randomBytes(12).toString("base64url"),hash=await bcrypt.hash(temporaryPassword,12);
+  const username=await makeUsername("stu-"+crypto.randomBytes(5).toString("hex")),temporaryPassword=crypto.randomBytes(12).toString("base64url"),hash=await bcrypt.hash(temporaryPassword,12);
   await pool.query("INSERT INTO dp_users(student_id,username,password_hash,role,must_change_password) VALUES($1,$2,$3,'student',TRUE)",[id,username,hash]);await audit(req.session.user.id,"student_login_created",{studentId:id});res.json({username,temporaryPassword});
 });
 app.get("/api/accounts",requireAuth,allow("creator","director","zavuch"),async(req,res)=>{
