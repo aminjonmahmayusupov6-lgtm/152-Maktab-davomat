@@ -156,10 +156,11 @@ app.patch("/api/students/:id",requireAuth,allow("director","zavuch"),async(req,r
 app.post("/api/accounts",requireAuth,allow("director","zavuch"),async(req,res)=>{
   const role=clean(req.body.role),name=clean(req.body.name),base=slug(clean(req.body.username)||name),cls=clean(req.body.className);
   if(!["zavuch","teacher","homeroom","parent"].includes(role)||!base)return res.status(400).json({error:"Hisob turi yoki login noto‘g‘ri"});
+  if(role==="homeroom"&&!CLASSES.includes(cls))return res.status(400).json({error:"Sinf rahbari uchun sinfni tanlang"});
   if(req.session.user.role==="zavuch"&&role==="zavuch")return res.status(403).json({error:"Zavuch boshqa zavuch hisobi yarata olmaydi"});
   const username=await makeUsername(base),temporaryPassword=crypto.randomBytes(12).toString("base64url"),hash=await bcrypt.hash(temporaryPassword,12);
   const q=await pool.query("INSERT INTO dp_users(username,password_hash,role,must_change_password) VALUES($1,$2,$3,TRUE) RETURNING id,username,role",[username,hash,role]);
-  if(role==="homeroom"){if(!CLASSES.includes(cls))return res.status(400).json({error:"Sinfni tanlang"});await pool.query("INSERT INTO dp_homerooms(class_name,teacher_id) VALUES($1,$2) ON CONFLICT(class_name) DO UPDATE SET teacher_id=EXCLUDED.teacher_id",[cls,q.rows[0].id]);}
+  if(role==="homeroom"){await pool.query("INSERT INTO dp_homerooms(class_name,teacher_id) VALUES($1,$2) ON CONFLICT(class_name) DO UPDATE SET teacher_id=EXCLUDED.teacher_id",[cls,q.rows[0].id]);}
   if(role==="parent"&&Number(req.body.studentId))await pool.query("INSERT INTO dp_parent_links(parent_id,student_id) VALUES($1,$2) ON CONFLICT DO NOTHING",[q.rows[0].id,Number(req.body.studentId)]);
   await audit(req.session.user.id,"account_created",{role,accountId:q.rows[0].id});res.status(201).json({username,temporaryPassword,role});
 });
