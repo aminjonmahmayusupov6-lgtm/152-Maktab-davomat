@@ -78,6 +78,11 @@ async function initDb() {
       lesson_hour SMALLINT NOT NULL CHECK(lesson_hour BETWEEN 1 AND 7),
       teacher_id BIGINT NOT NULL REFERENCES dp_users(id), UNIQUE(class_name,weekday,lesson_hour)
     );
+    CREATE TABLE IF NOT EXISTS dp_subjects (
+      id BIGSERIAL PRIMARY KEY, name TEXT NOT NULL UNIQUE,
+      teacher_id BIGINT NOT NULL REFERENCES dp_users(id), created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    ALTER TABLE dp_schedule ADD COLUMN IF NOT EXISTS subject_id BIGINT REFERENCES dp_subjects(id);
     CREATE TABLE IF NOT EXISTS dp_homerooms (
       class_name TEXT PRIMARY KEY, teacher_id BIGINT NOT NULL REFERENCES dp_users(id)
     );
@@ -174,22 +179,41 @@ app.post("/api/students/:id/credentials",requireAuth,allow("director","zavuch"),
 app.get("/api/accounts",requireAuth,allow("director","zavuch"),async(req,res)=>{
   const q=await pool.query("SELECT id,username,role,created_at FROM dp_users WHERE role<>'student' ORDER BY role,username");res.json({accounts:q.rows});
 });
+app.get("/api/subjects",requireAuth,allow("director","zavuch","teacher"),async(req,res)=>{
+  const q=await pool.query("SELECT s.id,s.name,s.teacher_id,u.username FROM dp_subjects s JOIN dp_users u ON u.id=s.teacher_id ORDER BY s.name");
+  res.json({subjects:q.rows});
+});
+app.post("/api/subjects",requireAuth,allow("director","zavuch"),async(req,res)=>{
+  const name=clean(req.body.name),teacher=Number(req.body.teacherId);
+  if(!name||name.length>80)return res.status(400).json({error:"Fan nomi 1–80 belgi bo‘lsin"});
+  const t=await pool.query("SELECT id FROM dp_users WHERE id=$1 AND role='teacher'",[teacher]);
+  if(!t.rowCount)return res.status(400).json({error:"Fan o‘qituvchisi hisobi topilmadi"});
+  try{
+    const q=await pool.query("INSERT INTO dp_subjects(name,teacher_id) VALUES($1,$2) RETURNING id,name,teacher_id",[name,teacher]);
+    await audit(req.session.user.id,"subject_teacher_assigned",{subjectId:q.rows[0].id,name,teacherId:teacher});
+    res.status(201).json({subject:q.rows[0]});
+  }catch(e){if(e.code==="23505")return res.status(409).json({error:"Bu fan allaqachon yaratilgan. Har bir fanga faqat bitta o‘qituvchi biriktiriladi."});throw e;}
+});
 app.get("/api/schedule",requireAuth,allow("director","zavuch","teacher"),async(req,res)=>{
   const weekday=Number(req.query.weekday)||1;
   const params=[weekday],where="s.weekday=$1";
   let extra="";
   if(req.session.user.role==="teacher"){params.push(req.session.user.id);extra=" AND s.teacher_id=$2";}
-  const q=await pool.query(\`SELECT s.id,s.class_name,s.weekday,s.lesson_hour,s.teacher_id,u.username,\${"''"} AS teacher_name
-    FROM dp_schedule s JOIN dp_users u ON u.id=s.teacher_id WHERE \${where}\${extra} ORDER BY s.class_name,s.lesson_hour\`,params);
+  const q=await pool.query(\`SELECT s.id,s.class_name,s.weekday,s.lesson_hour,s.teacher_id,u.username,s.subject_id,sub.name AS subject_name
+    FROM dp_schedule s JOIN dp_users u ON u.id=s.teacher_id LEFT JOIN dp_subjects sub ON sub.id=s.subject_id
+    WHERE \${where}\${extra} ORDER BY s.class_name,s.lesson_hour\`,params);
   res.json({schedule:q.rows,weekday});
 });
 app.post("/api/schedule",requireAuth,allow("director","zavuch"),async(req,res)=>{
-  const cls=clean(req.body.className),weekday=Number(req.body.weekday),hour=Number(req.body.lessonHour),teacher=Number(req.body.teacherId);
-  if(!CLASSES.includes(cls)||!Number.isInteger(weekday)||weekday<1||weekday>5||!Number.isInteger(hour)||hour<1||hour>7)return res.status(400).json({error:"Jadval ma’lumotlari noto‘g‘ri"});
-  const t=await pool.query("SELECT id FROM dp_users WHERE id=$1 AND role='teacher'",[teacher]);if(!t.rowCount)return res.status(400).json({error:"O‘qituvchi hisobi topilmadi"});
-  const q=await pool.query(\`INSERT INTO dp_schedule(class_name,weekday,lesson_hour,teacher_id) VALUES($1,$2,$3,$4)
-    ON CONFLICT(class_name,weekday,lesson_hour) DO UPDATE SET teacher_id=EXCLUDED.teacher_id RETURNING *\`,[cls,weekday,hour,teacher]);
-  await audit(req.session.user.id,"schedule_assigned",{className:cls,weekday,lessonHour:hour,teacherId:teacher});res.json({schedule:q.rows[0]});
+  const cls=clean(req.body.className),weekday=Number(req.body.weekday),hour=Number(req.body.lessonHour),subjectId=Number(req.body.subjectId);
+  if(!CLASSES.includes(cls)||!Number.isInteger(weekday)||weekday<1||weekday>5||!Number.isInteger(hour)||hour<1||hour>7||!Number.isSafeInteger(subjectId))return res.status(400).json({error:"Jadval ma’lumotlari noto‘g‘ri"});
+  const subject=await pool.query("SELECT id,name,teacher_id FROM dp_subjects WHERE id=$1",[subjectId]);
+  if(!subject.rowCount)return res.status(400).json({error:"Fan va unga biriktirilgan o‘qituvchini avval yarating"});
+  const teacher=subject.rows[0].teacher_id;
+  const q=await pool.query(\`INSERT INTO dp_schedule(class_name,weekday,lesson_hour,teacher_id,subject_id) VALUES($1,$2,$3,$4,$5)
+    ON CONFLICT(class_name,weekday,lesson_hour) DO UPDATE SET teacher_id=EXCLUDED.teacher_id,subject_id=EXCLUDED.subject_id RETURNING *\`,[cls,weekday,hour,teacher,subjectId]);
+  await audit(req.session.user.id,"schedule_assigned",{className:cls,weekday,lessonHour:hour,subjectId,subjectName:subject.rows[0].name,teacherId:teacher});
+  res.json({schedule:q.rows[0]});
 });
 app.get("/api/attendance",requireAuth,allow("director","zavuch","teacher"),async(req,res)=>{
   const date=clean(req.query.date),hour=Number(req.query.hour),cls=clean(req.query.className);
