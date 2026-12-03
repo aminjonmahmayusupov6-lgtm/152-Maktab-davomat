@@ -147,6 +147,7 @@ app.get("/api/students",requireAuth,allow("director","zavuch"),async(req,res)=>{
 app.post("/api/students",requireAuth,allow("director","zavuch"),async(req,res)=>{
   const surname=clean(req.body.surname),given=clean(req.body.givenName),cls=clean(req.body.className);
   if(!surname||!given||!CLASSES.includes(cls)||surname.length>80||given.length>80)return res.status(400).json({error:"Familiya, ism yoki sinf noto‘g‘ri"});
+  const count=await pool.query("SELECT COUNT(*)::int AS n FROM dp_students WHERE class_name=$1 AND active=TRUE",[cls]);if(count.rows[0].n>=30)return res.status(409).json({error:"Bu sinfda 30 nafar o‘quvchi limiti to‘lgan"});
   const q=await pool.query("INSERT INTO dp_students(surname,given_name,class_name) VALUES($1,$2,$3) RETURNING *",[surname,given,cls]);await audit(req.session.user.id,"student_created",{studentId:q.rows[0].id,className:cls});res.status(201).json({student:q.rows[0]});
 });
 app.patch("/api/students/:id",requireAuth,allow("director","zavuch"),async(req,res)=>{
