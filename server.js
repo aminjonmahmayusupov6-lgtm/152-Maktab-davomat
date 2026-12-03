@@ -50,7 +50,7 @@ const currentLesson = () => { const now=minutes(localClock()); return LESSONS.fi
 const audit = (actor,action,details={}) => pool.query("INSERT INTO dp_audit(actor_id,action,details) VALUES($1,$2,$3)",[actor,action,JSON.stringify(details)]);
 
 async function initDb() {
-  await pool.query(\`
+  await pool.query(`
     CREATE TABLE IF NOT EXISTS dp_students (
       id BIGSERIAL PRIMARY KEY, surname TEXT NOT NULL, given_name TEXT NOT NULL,
       class_name TEXT NOT NULL, active BOOLEAN NOT NULL DEFAULT TRUE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -114,7 +114,7 @@ async function initDb() {
       id BIGSERIAL PRIMARY KEY, actor_id BIGINT REFERENCES dp_users(id), action TEXT NOT NULL,
       details JSONB NOT NULL DEFAULT '{}'::jsonb, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
-  \`);
+  `);
 }
 app.get("/health",(req,res)=>res.json({ok:true,app:"DAVOMAT PRO",school:"152-maktab"}));
 app.get("/api/setup-status",async(req,res)=>{const q=await pool.query("SELECT EXISTS(SELECT 1 FROM dp_users WHERE role='director') AS ready");res.json({needsSetup:!q.rows[0].ready});});
@@ -145,8 +145,8 @@ app.get("/api/my-class",requireAuth,async(req,res)=>{
   res.json({className:null});
 });
 app.get("/api/students",requireAuth,allow("director","zavuch"),async(req,res)=>{
-  const q=await pool.query(\`SELECT s.id,s.surname,s.given_name,s.class_name,s.active,u.username,(u.id IS NOT NULL) AS has_account
-  FROM dp_students s LEFT JOIN dp_users u ON u.student_id=s.id ORDER BY s.class_name,s.surname,s.given_name\`);
+  const q=await pool.query(`SELECT s.id,s.surname,s.given_name,s.class_name,s.active,u.username,(u.id IS NOT NULL) AS has_account
+  FROM dp_students s LEFT JOIN dp_users u ON u.student_id=s.id ORDER BY s.class_name,s.surname,s.given_name`);
   res.json({students:q.rows});
 });
 app.post("/api/students",requireAuth,allow("director","zavuch"),async(req,res)=>{
@@ -199,9 +199,9 @@ app.get("/api/schedule",requireAuth,allow("director","zavuch","teacher"),async(r
   const params=[weekday],where="s.weekday=$1";
   let extra="";
   if(req.session.user.role==="teacher"){params.push(req.session.user.id);extra=" AND s.teacher_id=$2";}
-  const q=await pool.query(\`SELECT s.id,s.class_name,s.weekday,s.lesson_hour,s.teacher_id,u.username,s.subject_id,sub.name AS subject_name
+  const q=await pool.query(`SELECT s.id,s.class_name,s.weekday,s.lesson_hour,s.teacher_id,u.username,s.subject_id,sub.name AS subject_name
     FROM dp_schedule s JOIN dp_users u ON u.id=s.teacher_id LEFT JOIN dp_subjects sub ON sub.id=s.subject_id
-    WHERE \${where}\${extra} ORDER BY s.class_name,s.lesson_hour\`,params);
+    WHERE ${where}${extra} ORDER BY s.class_name,s.lesson_hour`,params);
   res.json({schedule:q.rows,weekday});
 });
 app.post("/api/schedule",requireAuth,allow("director","zavuch"),async(req,res)=>{
@@ -210,8 +210,8 @@ app.post("/api/schedule",requireAuth,allow("director","zavuch"),async(req,res)=>
   const subject=await pool.query("SELECT id,name,teacher_id FROM dp_subjects WHERE id=$1",[subjectId]);
   if(!subject.rowCount)return res.status(400).json({error:"Fan va unga biriktirilgan o‘qituvchini avval yarating"});
   const teacher=subject.rows[0].teacher_id;
-  const q=await pool.query(\`INSERT INTO dp_schedule(class_name,weekday,lesson_hour,teacher_id,subject_id) VALUES($1,$2,$3,$4,$5)
-    ON CONFLICT(class_name,weekday,lesson_hour) DO UPDATE SET teacher_id=EXCLUDED.teacher_id,subject_id=EXCLUDED.subject_id RETURNING *\`,[cls,weekday,hour,teacher,subjectId]);
+  const q=await pool.query(`INSERT INTO dp_schedule(class_name,weekday,lesson_hour,teacher_id,subject_id) VALUES($1,$2,$3,$4,$5)
+    ON CONFLICT(class_name,weekday,lesson_hour) DO UPDATE SET teacher_id=EXCLUDED.teacher_id,subject_id=EXCLUDED.subject_id RETURNING *`,[cls,weekday,hour,teacher,subjectId]);
   await audit(req.session.user.id,"schedule_assigned",{className:cls,weekday,lessonHour:hour,subjectId,subjectName:subject.rows[0].name,teacherId:teacher});
   res.json({schedule:q.rows[0]});
 });
@@ -223,9 +223,9 @@ app.get("/api/attendance",requireAuth,allow("director","zavuch","teacher"),async
     const a=await pool.query("SELECT 1 FROM dp_schedule WHERE class_name=$1 AND weekday=$2 AND lesson_hour=$3 AND teacher_id=$4",[cls,day,hour,req.session.user.id]);
     if(!a.rowCount)return res.status(403).json({error:"Bu dars sizga biriktirilmagan"});
   }
-  const q=await pool.query(\`SELECT s.id,s.surname,s.given_name,s.class_name,a.status,a.note FROM dp_students s
+  const q=await pool.query(`SELECT s.id,s.surname,s.given_name,s.class_name,a.status,a.note FROM dp_students s
     LEFT JOIN dp_attendance a ON a.student_id=s.id AND a.attendance_date=$1 AND a.lesson_hour=$2
-    WHERE s.active=TRUE AND s.class_name=$3 ORDER BY s.surname,s.given_name\`,[date,hour,cls]);
+    WHERE s.active=TRUE AND s.class_name=$3 ORDER BY s.surname,s.given_name`,[date,hour,cls]);
   const lesson=LESSONS[hour-1],now=minutes(localClock()),today=date===localDate(),inWindow=today&&currentLesson()===hour&&now>=minutes(lesson[0])&&now<minutes(lesson[1]);
   const unlocked=await pool.query("SELECT 1 FROM dp_unlocks WHERE attendance_date=$1 AND class_name=$2 AND lesson_hour=$3 AND unlocked_until>NOW() ORDER BY id DESC LIMIT 1",[date,cls,hour]);
   res.json({date,hour,className:cls,rows:q.rows,editable:req.session.user.role==="teacher"&&(inWindow||unlocked.rowCount>0),inWindow,unlocked:unlocked.rowCount>0});
@@ -243,9 +243,9 @@ app.post("/api/attendance",requireAuth,allow("teacher"),async(req,res)=>{
   try{await client.query("BEGIN");
     for(const e of entries){const sid=Number(e.studentId);if(!Number.isSafeInteger(sid)||!STATUSES.includes(e.status))throw new Error("O‘quvchi yoki holat noto‘g‘ri");
       const exists=await client.query("SELECT 1 FROM dp_students WHERE id=$1 AND class_name=$2 AND active=TRUE",[sid,cls]);if(!exists.rowCount)throw new Error("O‘quvchi ushbu sinfga tegishli emas");
-      await client.query(\`INSERT INTO dp_attendance(student_id,attendance_date,lesson_hour,status,note,marked_by)
+      await client.query(`INSERT INTO dp_attendance(student_id,attendance_date,lesson_hour,status,note,marked_by)
       VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(student_id,attendance_date,lesson_hour) DO UPDATE
-      SET status=EXCLUDED.status,note=EXCLUDED.note,marked_by=EXCLUDED.marked_by,updated_at=NOW()\`,[sid,date,hour,e.status,clean(e.note).slice(0,200),req.session.user.id]);
+      SET status=EXCLUDED.status,note=EXCLUDED.note,marked_by=EXCLUDED.marked_by,updated_at=NOW()`,[sid,date,hour,e.status,clean(e.note).slice(0,200),req.session.user.id]);
     }
     await client.query("COMMIT");await audit(req.session.user.id,"hourly_attendance_saved",{date,className:cls,hour,count:entries.length});res.json({saved:entries.length});
   }catch(e){await client.query("ROLLBACK");res.status(400).json({error:e.message});}finally{client.release();}
@@ -260,8 +260,8 @@ app.post("/api/attendance/reopen",requireAuth,allow("director"),async(req,res)=>
 app.get("/api/daily-attendance",requireAuth,allow("director","zavuch","homeroom"),async(req,res)=>{
   const date=clean(req.query.date),cls=clean(req.query.className);if(!validDate(date)||!CLASSES.includes(cls))return res.status(400).json({error:"Sana yoki sinf noto‘g‘ri"});
   if(req.session.user.role==="homeroom"){const h=await pool.query("SELECT 1 FROM dp_homerooms WHERE class_name=$1 AND teacher_id=$2",[cls,req.session.user.id]);if(!h.rowCount)return res.status(403).json({error:"Bu sinf sizga biriktirilmagan"});}
-  const q=await pool.query(\`SELECT s.id,s.surname,s.given_name,d.status,d.note FROM dp_students s LEFT JOIN dp_daily_attendance d
-  ON d.student_id=s.id AND d.attendance_date=$1 WHERE s.class_name=$2 AND s.active=TRUE ORDER BY s.surname,s.given_name\`,[date,cls]);
+  const q=await pool.query(`SELECT s.id,s.surname,s.given_name,d.status,d.note FROM dp_students s LEFT JOIN dp_daily_attendance d
+  ON d.student_id=s.id AND d.attendance_date=$1 WHERE s.class_name=$2 AND s.active=TRUE ORDER BY s.surname,s.given_name`,[date,cls]);
   res.json({date,className:cls,rows:q.rows});
 });
 app.post("/api/daily-attendance",requireAuth,allow("homeroom"),async(req,res)=>{
@@ -269,21 +269,21 @@ app.post("/api/daily-attendance",requireAuth,allow("homeroom"),async(req,res)=>{
   if(!validDate(date)||!CLASSES.includes(cls)||!Array.isArray(entries))return res.status(400).json({error:"Kunlik davomat ma’lumotlari noto‘g‘ri"});
   const h=await pool.query("SELECT 1 FROM dp_homerooms WHERE class_name=$1 AND teacher_id=$2",[cls,req.session.user.id]);if(!h.rowCount)return res.status(403).json({error:"Bu sinf sizga biriktirilmagan"});
   const c=await pool.connect();try{await c.query("BEGIN");for(const e of entries){const sid=Number(e.studentId);if(!Number.isSafeInteger(sid)||!STATUSES.includes(e.status))throw new Error("Davomat holati noto‘g‘ri");
-    await c.query(\`INSERT INTO dp_daily_attendance(student_id,attendance_date,status,note,marked_by) SELECT id,$2,$3,$4,$5 FROM dp_students WHERE id=$1 AND class_name=$6 AND active=TRUE
-    ON CONFLICT(student_id,attendance_date) DO UPDATE SET status=EXCLUDED.status,note=EXCLUDED.note,marked_by=EXCLUDED.marked_by,updated_at=NOW()\`,[sid,date,e.status,clean(e.note).slice(0,200),req.session.user.id,cls]);}
+    await c.query(`INSERT INTO dp_daily_attendance(student_id,attendance_date,status,note,marked_by) SELECT id,$2,$3,$4,$5 FROM dp_students WHERE id=$1 AND class_name=$6 AND active=TRUE
+    ON CONFLICT(student_id,attendance_date) DO UPDATE SET status=EXCLUDED.status,note=EXCLUDED.note,marked_by=EXCLUDED.marked_by,updated_at=NOW()`,[sid,date,e.status,clean(e.note).slice(0,200),req.session.user.id,cls]);}
     await c.query("COMMIT");await audit(req.session.user.id,"daily_attendance_saved",{date,className:cls,count:entries.length});res.json({saved:entries.length});
   }catch(e){await c.query("ROLLBACK");res.status(400).json({error:e.message});}finally{c.release();}
 });
 app.get("/api/monthly-alerts",requireAuth,allow("director","zavuch"),async(req,res)=>{
   const month=clean(req.query.month)||localDate().slice(0,7);if(!/^\d{4}-\d{2}$/.test(month))return res.status(400).json({error:"Oy formati noto‘g‘ri"});
-  const q=await pool.query(\`SELECT s.id AS student_id,s.surname,s.given_name,s.class_name,
+  const q=await pool.query(`SELECT s.id AS student_id,s.surname,s.given_name,s.class_name,
     COUNT(*) FILTER(WHERE a.status='Kelmagan')::int AS absence_hours,
     COUNT(*) FILTER(WHERE a.status='Kechikdi')::int AS late_count,
     t1.id AS absence_task,t2.id AS late_task
     FROM dp_students s LEFT JOIN dp_attendance a ON a.student_id=s.id AND to_char(a.attendance_date,'YYYY-MM')=$1
     LEFT JOIN dp_alert_tasks t1 ON t1.student_id=s.id AND t1.month_key=$1 AND t1.alert_type='absence'
     LEFT JOIN dp_alert_tasks t2 ON t2.student_id=s.id AND t2.month_key=$1 AND t2.alert_type='late'
-    WHERE s.active=TRUE GROUP BY s.id,t1.id,t2.id ORDER BY s.class_name,s.surname\`,[month]);
+    WHERE s.active=TRUE GROUP BY s.id,t1.id,t2.id ORDER BY s.class_name,s.surname`,[month]);
   const alerts=[];for(const r of q.rows){if(r.absence_hours>=3)alerts.push({...r,type:"absence",count_value:r.absence_hours,task_id:r.absence_task});if(r.late_count>=7)alerts.push({...r,type:"late",count_value:r.late_count,task_id:r.late_task});}
   res.json({month,alerts});
 });
@@ -291,13 +291,13 @@ app.post("/api/monthly-alerts/:studentId/:type/assign",requireAuth,allow("direct
   const sid=Number(req.params.studentId),type=req.params.type,month=clean(req.body.month),count=Number(req.body.count),cls=clean(req.body.className);
   if(!Number.isSafeInteger(sid)||!["absence","late"].includes(type)||! /^\d{4}-\d{2}$/.test(month)||count<1)return res.status(400).json({error:"Ogohlantirish ma’lumoti noto‘g‘ri"});
   const h=await pool.query("SELECT teacher_id FROM dp_homerooms WHERE class_name=$1",[cls]);if(!h.rowCount)return res.status(400).json({error:"Bu sinfga sinf rahbari biriktirilmagan"});
-  const q=await pool.query(\`INSERT INTO dp_alert_tasks(student_id,month_key,alert_type,count_value,created_by,assigned_to)
-    VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(student_id,month_key,alert_type) DO UPDATE SET count_value=EXCLUDED.count_value,created_by=EXCLUDED.created_by,assigned_to=EXCLUDED.assigned_to,status='pending',delivered_at=NULL RETURNING id\`,[sid,month,type,count,req.session.user.id,h.rows[0].teacher_id]);
+  const q=await pool.query(`INSERT INTO dp_alert_tasks(student_id,month_key,alert_type,count_value,created_by,assigned_to)
+    VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(student_id,month_key,alert_type) DO UPDATE SET count_value=EXCLUDED.count_value,created_by=EXCLUDED.created_by,assigned_to=EXCLUDED.assigned_to,status='pending',delivered_at=NULL RETURNING id`,[sid,month,type,count,req.session.user.id,h.rows[0].teacher_id]);
   await audit(req.session.user.id,"parent_reminder_assigned",{studentId:sid,type,month,taskId:q.rows[0].id});res.json({ok:true,taskId:q.rows[0].id});
 });
 app.get("/api/reminder-tasks",requireAuth,allow("director","zavuch","homeroom"),async(req,res)=>{
-  let q;if(req.session.user.role==="homeroom")q=await pool.query(\`SELECT t.*,s.surname,s.given_name,s.class_name FROM dp_alert_tasks t JOIN dp_students s ON s.id=t.student_id WHERE t.assigned_to=$1 ORDER BY t.created_at DESC\`,[req.session.user.id]);
-  else q=await pool.query(\`SELECT t.*,s.surname,s.given_name,s.class_name FROM dp_alert_tasks t JOIN dp_students s ON s.id=t.student_id ORDER BY t.created_at DESC LIMIT 250\`);
+  let q;if(req.session.user.role==="homeroom")q=await pool.query(`SELECT t.*,s.surname,s.given_name,s.class_name FROM dp_alert_tasks t JOIN dp_students s ON s.id=t.student_id WHERE t.assigned_to=$1 ORDER BY t.created_at DESC`,[req.session.user.id]);
+  else q=await pool.query(`SELECT t.*,s.surname,s.given_name,s.class_name FROM dp_alert_tasks t JOIN dp_students s ON s.id=t.student_id ORDER BY t.created_at DESC LIMIT 250`);
   res.json({tasks:q.rows});
 });
 app.post("/api/reminder-tasks/:id/delivered",requireAuth,allow("homeroom"),async(req,res)=>{
@@ -315,7 +315,7 @@ app.get("/api/stats",requireAuth,allow("director","zavuch"),async(req,res)=>{
 });
 app.get("/api/my-attendance",requireAuth,async(req,res)=>{
   let q;if(req.session.user.role==="student")q=await pool.query("SELECT attendance_date,lesson_hour,status,note FROM dp_attendance WHERE student_id=$1 ORDER BY attendance_date DESC,lesson_hour",[req.session.user.studentId]);
-  else if(req.session.user.role==="parent")q=await pool.query(\`SELECT a.attendance_date,a.lesson_hour,a.status,a.note,s.surname,s.given_name FROM dp_parent_links p JOIN dp_attendance a ON a.student_id=p.student_id JOIN dp_students s ON s.id=p.student_id WHERE p.parent_id=$1 ORDER BY a.attendance_date DESC,a.lesson_hour\`,[req.session.user.id]);
+  else if(req.session.user.role==="parent")q=await pool.query(`SELECT a.attendance_date,a.lesson_hour,a.status,a.note,s.surname,s.given_name FROM dp_parent_links p JOIN dp_attendance a ON a.student_id=p.student_id JOIN dp_students s ON s.id=p.student_id WHERE p.parent_id=$1 ORDER BY a.attendance_date DESC,a.lesson_hour`,[req.session.user.id]);
   else return res.status(403).json({error:"Bu sahifa o‘quvchi va ota-onalar uchun"});
   res.json({attendance:q.rows});
 });
