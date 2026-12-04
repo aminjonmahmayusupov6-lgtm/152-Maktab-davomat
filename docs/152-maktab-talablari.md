@@ -19,6 +19,10 @@
 
 Oddiy tanaffus 5 daqiqa; 3-darsdan keyin 15 daqiqa.
 
+- 5–11-sinflar dushanbadan shanbagacha o‘qiydi.
+- Yakshanba — dam olish kuni; soatlik va kunlik davomat kiritilmaydi.
+- 1–4-sinflar tizim qamroviga kirmaydi va qo‘shilmaydi.
+
 ## Rollar va vakolatlar
 - Direktor: to‘liq nazorat; yopilgan soatlik davomatni qayta ochish uchun yagona ruxsat beruvchi.
 - Zavuch: alohida admin panel; o‘qituvchilar, sinflar, dars jadvali va davomatni nazorat qilish; yopilgan davomatni o‘zi qayta ocholmaydi.
