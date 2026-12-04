@@ -34,7 +34,7 @@ const LESSONS = [
   ["08:30","09:15"],["09:20","10:05"],["10:10","10:55"],
   ["11:10","11:55"],["12:00","12:45"],["12:50","13:35"],["13:40","14:25"]
 ];
-const ROLES = ["creator","director","zavuch","teacher","homeroom","student","parent"];
+const ROLES = ["director","zavuch","teacher","homeroom","student","parent"];
 const STATUSES = ["Keldi","Kelmagan","Kechikdi","Sababli"];
 const userSafe = u => ({ id: u.id, username: u.username, role: u.role === "admin" ? "director" : u.role, studentId: u.student_id, mustChangeCredentials: u.must_change_password });
 const requireAuth = (req,res,next) => { if(!req.session.user)return res.status(401).json({error:"Tizimga kiring"}); if(req.session.user.mustChangePassword&&!["/api/me","/api/credentials","/api/logout"].includes(req.path))return res.status(428).json({error:"Avval bir martalik login va parolni almashtiring"}); next(); };
@@ -61,8 +61,8 @@ async function initDb() {
       must_change_password BOOLEAN NOT NULL DEFAULT FALSE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
     ALTER TABLE dp_users DROP CONSTRAINT IF EXISTS dp_users_role_check;
-    UPDATE dp_users SET role='director' WHERE role='admin';
-    ALTER TABLE dp_users ADD CONSTRAINT dp_users_role_check CHECK (role IN ('creator','director','zavuch','teacher','homeroom','student','parent'));
+    UPDATE dp_users SET role='director' WHERE role IN ('admin','creator');
+    ALTER TABLE dp_users ADD CONSTRAINT dp_users_role_check CHECK (role IN ('director','zavuch','teacher','homeroom','student','parent'));
     CREATE TABLE IF NOT EXISTS dp_attendance (
       id BIGSERIAL PRIMARY KEY, student_id BIGINT NOT NULL REFERENCES dp_students(id) ON DELETE CASCADE,
       attendance_date DATE NOT NULL, lesson_hour SMALLINT NOT NULL CHECK (lesson_hour BETWEEN 1 AND 7),
@@ -117,14 +117,16 @@ async function initDb() {
   `);
 }
 app.get("/health",(req,res)=>res.json({ok:true,app:"DAVOMAT PRO",school:"152-maktab"}));
-app.get("/api/setup-status",async(req,res)=>{const q=await pool.query("SELECT EXISTS(SELECT 1 FROM dp_users WHERE role='creator') AS ready");res.json({needsSetup:!q.rows[0].ready});});
+app.get("/api/setup-status",async(req,res)=>{const q=await pool.query("SELECT EXISTS(SELECT 1 FROM dp_users WHERE role='director') AS ready");res.json({needsSetup:!q.rows[0].ready});});
 app.post("/api/setup",loginLimiter,async(req,res)=>{
   if(!process.env.ADMIN_SETUP_KEY||req.body.setupKey!==process.env.ADMIN_SETUP_KEY)return res.status(403).json({error:"Sozlash kaliti noto‘g‘ri"});
-  if((await pool.query("SELECT 1 FROM dp_users WHERE role='creator' LIMIT 1")).rowCount)return res.status(409).json({error:"Yaratuvchi hisobi allaqachon yaratilgan"});
-  const username=clean(req.body.username).toLowerCase(),password=String(req.body.password||"");
-  if(!/^[a-z0-9._-]{3,30}$/.test(username)||password.length<10)return res.status(400).json({error:"Login kamida 3, parol kamida 10 belgidan iborat bo‘lsin"});
-  const hash=await bcrypt.hash(password,12),q=await pool.query("INSERT INTO dp_users(username,password_hash,role) VALUES($1,$2,'creator') RETURNING *",[username,hash]);
-  req.session.user=userSafe(q.rows[0]);await audit(q.rows[0].id,"creator_setup");res.json({user:req.session.user});
+  if((await pool.query("SELECT 1 FROM dp_users WHERE role='director' LIMIT 1")).rowCount)return res.status(409).json({error:"Direktor hisobi allaqachon yaratilgan"});
+  const username=await makeUsername("dir-"+crypto.randomBytes(5).toString("hex"));
+  const temporaryPassword=crypto.randomBytes(12).toString("base64url");
+  const hash=await bcrypt.hash(temporaryPassword,12);
+  const q=await pool.query("INSERT INTO dp_users(username,password_hash,role,must_change_password) VALUES($1,$2,'director',TRUE) RETURNING *",[username,hash]);
+  req.session.user=userSafe(q.rows[0]);await audit(q.rows[0].id,"director_setup");
+  res.status(201).json({user:req.session.user,username,temporaryPassword});
 });
 app.post("/api/login",loginLimiter,async(req,res)=>{
   const username=clean(req.body.username).toLowerCase(),q=await pool.query("SELECT * FROM dp_users WHERE username=$1",[username]);
@@ -149,26 +151,25 @@ app.get("/api/my-class",requireAuth,async(req,res)=>{
   if(req.session.user.role==="student"){const q=await pool.query("SELECT class_name FROM dp_students WHERE id=$1",[req.session.user.studentId]);return res.json({className:q.rows[0]?.class_name||null});}
   res.json({className:null});
 });
-app.get("/api/students",requireAuth,allow("creator","director","zavuch"),async(req,res)=>{
+app.get("/api/students",requireAuth,allow("director","zavuch"),async(req,res)=>{
   const q=await pool.query(`SELECT s.id,s.surname,s.given_name,s.class_name,s.active,u.username,(u.id IS NOT NULL) AS has_account
   FROM dp_students s LEFT JOIN dp_users u ON u.student_id=s.id ORDER BY s.class_name,s.surname,s.given_name`);
   res.json({students:q.rows});
 });
-app.post("/api/students",requireAuth,allow("creator","director","zavuch"),async(req,res)=>{
+app.post("/api/students",requireAuth,allow("director","zavuch"),async(req,res)=>{
   const surname=clean(req.body.surname),given=clean(req.body.givenName),cls=clean(req.body.className);
   if(!surname||!given||!CLASSES.includes(cls)||surname.length>80||given.length>80)return res.status(400).json({error:"Familiya, ism yoki sinf noto‘g‘ri"});
   const count=await pool.query("SELECT COUNT(*)::int AS n FROM dp_students WHERE class_name=$1 AND active=TRUE",[cls]);if(count.rows[0].n>=30)return res.status(409).json({error:"Bu sinfda 30 nafar o‘quvchi limiti to‘lgan"});
   const q=await pool.query("INSERT INTO dp_students(surname,given_name,class_name) VALUES($1,$2,$3) RETURNING *",[surname,given,cls]);await audit(req.session.user.id,"student_created",{studentId:q.rows[0].id,className:cls});res.status(201).json({student:q.rows[0]});
 });
-app.patch("/api/students/:id",requireAuth,allow("creator","director","zavuch"),async(req,res)=>{
+app.patch("/api/students/:id",requireAuth,allow("director","zavuch"),async(req,res)=>{
   const q=await pool.query("UPDATE dp_students SET active=$1 WHERE id=$2 RETURNING id,active",[Boolean(req.body.active),Number(req.params.id)]);
   if(!q.rowCount)return res.status(404).json({error:"O‘quvchi topilmadi"});await audit(req.session.user.id,"student_status_changed",{studentId:Number(req.params.id),active:Boolean(req.body.active)});res.json({student:q.rows[0]});
 });
-app.post("/api/accounts",requireAuth,allow("creator","director","zavuch"),async(req,res)=>{
+app.post("/api/accounts",requireAuth,allow("director","zavuch"),async(req,res)=>{
   const role=clean(req.body.role),name=clean(req.body.name),base=slug(clean(req.body.username)||name),cls=clean(req.body.className);
   if(!["director","zavuch","teacher","homeroom","parent"].includes(role)||!base)return res.status(400).json({error:"Hisob turi yoki login noto‘g‘ri"});
   if(role==="homeroom"&&!CLASSES.includes(cls))return res.status(400).json({error:"Sinf rahbari uchun sinfni tanlang"});
-  if(role==="director"&&req.session.user.role!=="creator")return res.status(403).json({error:"Direktor hisobini faqat yaratuvchi yaratadi"});
   if(req.session.user.role==="zavuch"&&role==="zavuch")return res.status(403).json({error:"Zavuch boshqa zavuch hisobi yarata olmaydi"});
   const rolePrefix={director:"dir",zavuch:"zav",teacher:"tch",homeroom:"hr",parent:"par"}[role];const username=await makeUsername(rolePrefix+"-"+crypto.randomBytes(5).toString("hex")),temporaryPassword=crypto.randomBytes(12).toString("base64url"),hash=await bcrypt.hash(temporaryPassword,12);
   const q=await pool.query("INSERT INTO dp_users(username,password_hash,role,must_change_password) VALUES($1,$2,$3,TRUE) RETURNING id,username,role",[username,hash,role]);
@@ -176,20 +177,20 @@ app.post("/api/accounts",requireAuth,allow("creator","director","zavuch"),async(
   if(role==="parent"&&Number(req.body.studentId))await pool.query("INSERT INTO dp_parent_links(parent_id,student_id) VALUES($1,$2) ON CONFLICT DO NOTHING",[q.rows[0].id,Number(req.body.studentId)]);
   await audit(req.session.user.id,"account_created",{role,accountId:q.rows[0].id});res.status(201).json({username,temporaryPassword,role});
 });
-app.post("/api/students/:id/credentials",requireAuth,allow("creator","director","zavuch"),async(req,res)=>{
+app.post("/api/students/:id/credentials",requireAuth,allow("director","zavuch"),async(req,res)=>{
   const id=Number(req.params.id),s=await pool.query("SELECT * FROM dp_students WHERE id=$1 AND active=TRUE",[id]);if(!s.rowCount)return res.status(404).json({error:"O‘quvchi topilmadi"});
   if((await pool.query("SELECT 1 FROM dp_users WHERE student_id=$1",[id])).rowCount)return res.status(409).json({error:"Bu o‘quvchiga login oldin yaratilgan"});
   const username=await makeUsername("stu-"+crypto.randomBytes(5).toString("hex")),temporaryPassword=crypto.randomBytes(12).toString("base64url"),hash=await bcrypt.hash(temporaryPassword,12);
   await pool.query("INSERT INTO dp_users(student_id,username,password_hash,role,must_change_password) VALUES($1,$2,$3,'student',TRUE)",[id,username,hash]);await audit(req.session.user.id,"student_login_created",{studentId:id});res.json({username,temporaryPassword});
 });
-app.get("/api/accounts",requireAuth,allow("creator","director","zavuch"),async(req,res)=>{
+app.get("/api/accounts",requireAuth,allow("director","zavuch"),async(req,res)=>{
   const q=await pool.query("SELECT id,username,role,created_at FROM dp_users WHERE role<>'student' ORDER BY role,username");res.json({accounts:q.rows});
 });
-app.get("/api/subjects",requireAuth,allow("creator","director","zavuch","teacher"),async(req,res)=>{
+app.get("/api/subjects",requireAuth,allow("director","zavuch","teacher"),async(req,res)=>{
   const q=await pool.query("SELECT s.id,s.name,s.teacher_id,u.username FROM dp_subjects s JOIN dp_users u ON u.id=s.teacher_id ORDER BY s.name");
   res.json({subjects:q.rows});
 });
-app.post("/api/subjects",requireAuth,allow("creator","director","zavuch"),async(req,res)=>{
+app.post("/api/subjects",requireAuth,allow("director","zavuch"),async(req,res)=>{
   const name=clean(req.body.name),teacher=Number(req.body.teacherId);
   if(!name||name.length>80)return res.status(400).json({error:"Fan nomi 1–80 belgi bo‘lsin"});
   const t=await pool.query("SELECT id FROM dp_users WHERE id=$1 AND role='teacher'",[teacher]);
@@ -200,7 +201,7 @@ app.post("/api/subjects",requireAuth,allow("creator","director","zavuch"),async(
     res.status(201).json({subject:q.rows[0]});
   }catch(e){if(e.code==="23505")return res.status(409).json({error:"Bu fan allaqachon yaratilgan. Har bir fanga faqat bitta o‘qituvchi biriktiriladi."});throw e;}
 });
-app.get("/api/schedule",requireAuth,allow("creator","director","zavuch","teacher"),async(req,res)=>{
+app.get("/api/schedule",requireAuth,allow("director","zavuch","teacher"),async(req,res)=>{
   const weekday=Number(req.query.weekday)||1;
   const params=[weekday],where="s.weekday=$1";
   let extra="";
@@ -210,7 +211,7 @@ app.get("/api/schedule",requireAuth,allow("creator","director","zavuch","teacher
     WHERE ${where}${extra} ORDER BY s.class_name,s.lesson_hour`,params);
   res.json({schedule:q.rows,weekday});
 });
-app.post("/api/schedule",requireAuth,allow("creator","director","zavuch"),async(req,res)=>{
+app.post("/api/schedule",requireAuth,allow("director","zavuch"),async(req,res)=>{
   const cls=clean(req.body.className),weekday=Number(req.body.weekday),hour=Number(req.body.lessonHour),subjectId=Number(req.body.subjectId);
   if(!CLASSES.includes(cls)||!Number.isInteger(weekday)||weekday<1||weekday>5||!Number.isInteger(hour)||hour<1||hour>7||!Number.isSafeInteger(subjectId))return res.status(400).json({error:"Jadval ma’lumotlari noto‘g‘ri"});
   const subject=await pool.query("SELECT id,name,teacher_id FROM dp_subjects WHERE id=$1",[subjectId]);
@@ -221,7 +222,7 @@ app.post("/api/schedule",requireAuth,allow("creator","director","zavuch"),async(
   await audit(req.session.user.id,"schedule_assigned",{className:cls,weekday,lessonHour:hour,subjectId,subjectName:subject.rows[0].name,teacherId:teacher});
   res.json({schedule:q.rows[0]});
 });
-app.get("/api/attendance",requireAuth,allow("creator","director","zavuch","teacher"),async(req,res)=>{
+app.get("/api/attendance",requireAuth,allow("director","zavuch","teacher"),async(req,res)=>{
   const date=clean(req.query.date),hour=Number(req.query.hour),cls=clean(req.query.className);
   if(!validDate(date)||!Number.isInteger(hour)||hour<1||hour>7||!CLASSES.includes(cls))return res.status(400).json({error:"Sana, sinf yoki dars soati noto‘g‘ri"});
   if(req.session.user.role==="teacher"){
@@ -256,14 +257,14 @@ app.post("/api/attendance",requireAuth,allow("teacher"),async(req,res)=>{
     await client.query("COMMIT");await audit(req.session.user.id,"hourly_attendance_saved",{date,className:cls,hour,count:entries.length});res.json({saved:entries.length});
   }catch(e){await client.query("ROLLBACK");res.status(400).json({error:e.message});}finally{client.release();}
 });
-app.post("/api/attendance/reopen",requireAuth,allow("creator","director"),async(req,res)=>{
+app.post("/api/attendance/reopen",requireAuth,allow("director"),async(req,res)=>{
   const date=clean(req.body.date),cls=clean(req.body.className),hour=Number(req.body.hour),reason=clean(req.body.reason),duration=Number(req.body.minutes)||30;
   if(!validDate(date)||!CLASSES.includes(cls)||!Number.isInteger(hour)||hour<1||hour>7||reason.length<5||duration<1||duration>60)return res.status(400).json({error:"Sana, sinf, dars, sabab yoki muddat noto‘g‘ri"});
   const until=new Date(Date.now()+duration*60000);
   await pool.query("INSERT INTO dp_unlocks(attendance_date,class_name,lesson_hour,unlocked_by,unlocked_until,reason) VALUES($1,$2,$3,$4,$5,$6)",[date,cls,hour,req.session.user.id,until,reason]);
   await audit(req.session.user.id,"attendance_reopened",{date,className:cls,hour,reason,minutes:duration});res.json({ok:true,unlockedUntil:until});
 });
-app.get("/api/daily-attendance",requireAuth,allow("creator","director","zavuch","homeroom"),async(req,res)=>{
+app.get("/api/daily-attendance",requireAuth,allow("director","zavuch","homeroom"),async(req,res)=>{
   const date=clean(req.query.date),cls=clean(req.query.className);if(!validDate(date)||!CLASSES.includes(cls))return res.status(400).json({error:"Sana yoki sinf noto‘g‘ri"});
   if(req.session.user.role==="homeroom"){const h=await pool.query("SELECT 1 FROM dp_homerooms WHERE class_name=$1 AND teacher_id=$2",[cls,req.session.user.id]);if(!h.rowCount)return res.status(403).json({error:"Bu sinf sizga biriktirilmagan"});}
   const q=await pool.query(`SELECT s.id,s.surname,s.given_name,d.status,d.note FROM dp_students s LEFT JOIN dp_daily_attendance d
@@ -280,7 +281,7 @@ app.post("/api/daily-attendance",requireAuth,allow("homeroom"),async(req,res)=>{
     await c.query("COMMIT");await audit(req.session.user.id,"daily_attendance_saved",{date,className:cls,count:entries.length});res.json({saved:entries.length});
   }catch(e){await c.query("ROLLBACK");res.status(400).json({error:e.message});}finally{c.release();}
 });
-app.get("/api/monthly-alerts",requireAuth,allow("creator","director","zavuch"),async(req,res)=>{
+app.get("/api/monthly-alerts",requireAuth,allow("director","zavuch"),async(req,res)=>{
   const month=clean(req.query.month)||localDate().slice(0,7);if(!/^\d{4}-\d{2}$/.test(month))return res.status(400).json({error:"Oy formati noto‘g‘ri"});
   const q=await pool.query(`SELECT s.id AS student_id,s.surname,s.given_name,s.class_name,
     COUNT(*) FILTER(WHERE a.status='Kelmagan')::int AS absence_hours,
@@ -293,7 +294,7 @@ app.get("/api/monthly-alerts",requireAuth,allow("creator","director","zavuch"),a
   const alerts=[];for(const r of q.rows){if(r.absence_hours>=3)alerts.push({...r,type:"absence",count_value:r.absence_hours,task_id:r.absence_task});if(r.late_count>=7)alerts.push({...r,type:"late",count_value:r.late_count,task_id:r.late_task});}
   res.json({month,alerts});
 });
-app.post("/api/monthly-alerts/:studentId/:type/assign",requireAuth,allow("creator","director"),async(req,res)=>{
+app.post("/api/monthly-alerts/:studentId/:type/assign",requireAuth,allow("director"),async(req,res)=>{
   const sid=Number(req.params.studentId),type=req.params.type,month=clean(req.body.month),count=Number(req.body.count),cls=clean(req.body.className);
   if(!Number.isSafeInteger(sid)||!["absence","late"].includes(type)||! /^\d{4}-\d{2}$/.test(month)||count<1)return res.status(400).json({error:"Ogohlantirish ma’lumoti noto‘g‘ri"});
   const h=await pool.query("SELECT teacher_id FROM dp_homerooms WHERE class_name=$1",[cls]);if(!h.rowCount)return res.status(400).json({error:"Bu sinfga sinf rahbari biriktirilmagan"});
@@ -301,7 +302,7 @@ app.post("/api/monthly-alerts/:studentId/:type/assign",requireAuth,allow("creato
     VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(student_id,month_key,alert_type) DO UPDATE SET count_value=EXCLUDED.count_value,created_by=EXCLUDED.created_by,assigned_to=EXCLUDED.assigned_to,status='pending',delivered_at=NULL RETURNING id`,[sid,month,type,count,req.session.user.id,h.rows[0].teacher_id]);
   await audit(req.session.user.id,"parent_reminder_assigned",{studentId:sid,type,month,taskId:q.rows[0].id});res.json({ok:true,taskId:q.rows[0].id});
 });
-app.get("/api/reminder-tasks",requireAuth,allow("creator","director","zavuch","homeroom"),async(req,res)=>{
+app.get("/api/reminder-tasks",requireAuth,allow("director","zavuch","homeroom"),async(req,res)=>{
   let q;if(req.session.user.role==="homeroom")q=await pool.query(`SELECT t.*,s.surname,s.given_name,s.class_name FROM dp_alert_tasks t JOIN dp_students s ON s.id=t.student_id WHERE t.assigned_to=$1 ORDER BY t.created_at DESC`,[req.session.user.id]);
   else q=await pool.query(`SELECT t.*,s.surname,s.given_name,s.class_name FROM dp_alert_tasks t JOIN dp_students s ON s.id=t.student_id ORDER BY t.created_at DESC LIMIT 250`);
   res.json({tasks:q.rows});
@@ -310,7 +311,7 @@ app.post("/api/reminder-tasks/:id/delivered",requireAuth,allow("homeroom"),async
   const id=Number(req.params.id),q=await pool.query("UPDATE dp_alert_tasks SET status='delivered',delivered_at=NOW() WHERE id=$1 AND assigned_to=$2 RETURNING id",[id,req.session.user.id]);
   if(!q.rowCount)return res.status(404).json({error:"Topshiriq topilmadi"});await audit(req.session.user.id,"parent_reminder_marked_delivered",{taskId:id});res.json({ok:true});
 });
-app.get("/api/stats",requireAuth,allow("creator","director","zavuch"),async(req,res)=>{
+app.get("/api/stats",requireAuth,allow("director","zavuch"),async(req,res)=>{
   const date=clean(req.query.date);if(!validDate(date))return res.status(400).json({error:"Sana noto‘g‘ri"});
   const [totals,students,classes]=await Promise.all([
     pool.query("SELECT status,COUNT(*)::int AS count FROM dp_attendance WHERE attendance_date=$1 GROUP BY status",[date]),
@@ -325,7 +326,7 @@ app.get("/api/my-attendance",requireAuth,async(req,res)=>{
   else return res.status(403).json({error:"Bu sahifa o‘quvchi va ota-onalar uchun"});
   res.json({attendance:q.rows});
 });
-app.get("/api/audit",requireAuth,allow("creator","director","zavuch"),async(req,res)=>{
+app.get("/api/audit",requireAuth,allow("director","zavuch"),async(req,res)=>{
   const q=await pool.query("SELECT a.action,a.details,a.created_at,u.username FROM dp_audit a LEFT JOIN dp_users u ON u.id=a.actor_id ORDER BY a.created_at DESC LIMIT 100");res.json({events:q.rows});
 });
 const port=process.env.PORT||3000;
