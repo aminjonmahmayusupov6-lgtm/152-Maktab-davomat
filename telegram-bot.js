@@ -3,7 +3,7 @@ const CLASSES = ["5-A","5-B","6-A","6-B","7-A","7-B","8-A","8-B","9-A","9-B","10
 const STATUS = { Keldi: "✅ Keldi", Kelmagan: "❌ Kelmagan", Kechikdi: "⏰ Kechikdi", Sababli: "📝 Sababli" };
 function today() { return new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year:"numeric", month:"2-digit", day:"2-digit" }).format(new Date()); }
 function displayDate(value) { const p=String(value).slice(0,10).split("-"); return p[2]+"."+p[1]+"."+p[0]; }
-function normalize(value) { return String(value||"").toLocaleLowerCase("uz").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[’‘ʻ]/g,"").replace(/[^a-z0-9 -]/g," ").replace(/\s+/g," ").trim(); }
+function normalize(value) { return String(value||"").toLocaleLowerCase("uz").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[’‘ʻ]/g,"'").replace(/[^a-z0-9' -]/g," ").replace(/\s+/g," ").trim(); }
 module.exports = function startTelegramBot(pool) {
   const token=process.env.TELEGRAM_BOT_TOKEN;
   if(!token){console.log("Telegram bot disabled: TELEGRAM_BOT_TOKEN is not set.");return;}
