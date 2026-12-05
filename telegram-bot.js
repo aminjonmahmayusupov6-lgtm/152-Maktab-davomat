@@ -11,7 +11,7 @@ module.exports = function startTelegramBot(pool) {
   async function call(method,body){const response=await fetch(api+"/"+method,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body),signal:AbortSignal.timeout(35000)});const data=await response.json();if(!response.ok||!data.ok)throw new Error(data.description||("Telegram API "+response.status));return data.result;}
   async function send(chatId,text){return call("sendMessage",{chat_id:chatId,text});}
   async function findStudent(raw){const name=normalize(raw),parts=name.split(" ").filter(Boolean);if(parts.length<2||name.length<5)return [];const surname=parts[0],given=parts.slice(1).join(" ");
-    const exact=await pool.query("SELECT id,surname,given_name,class_name FROM dp_students WHERE active=TRUE AND class_name=ANY($1) AND lower(surname)=lower($2) AND lower(given_name)=lower($3) ORDER BY class_name LIMIT 10",[CLASSES,raw.trim().split(/\\s+/)[0],raw.trim().split(/\\s+/).slice(1).join(" ")]);
+    const exact=await pool.query("SELECT id,surname,given_name,class_name FROM dp_students WHERE active=TRUE AND class_name=ANY($1) AND lower(surname)=lower($2) AND lower(given_name)=lower($3) ORDER BY class_name LIMIT 10",[CLASSES,raw.trim().split(/\s+/)[0],raw.trim().split(/\s+/).slice(1).join(" ")]);
     if(exact.rowCount)return exact.rows;
     const partial=await pool.query("SELECT id,surname,given_name,class_name FROM dp_students WHERE active=TRUE AND class_name=ANY($1) AND lower(surname) LIKE $2 AND lower(given_name) LIKE $3 ORDER BY class_name,surname,given_name LIMIT 10",[CLASSES,"%"+surname+"%","%"+given+"%"]);return partial.rows;
   }
