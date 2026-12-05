@@ -1,0 +1,21 @@
+{
+  "id": "/",
+  "name": "DAVOMAT PRO — 152-maktab",
+  "short_name": "Davomat Pro",
+  "description": "152-maktab elektron davomat platformasi",
+  "lang": "uz",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#080d1b",
+  "theme_color": "#080d1b",
+  "icons": [
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
