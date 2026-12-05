@@ -393,4 +393,4 @@ app.get("/api/audit",requireAuth,allow("director","zavuch"),async(req,res)=>{
   const q=await pool.query("SELECT a.action,a.details,a.created_at,u.username FROM dp_audit a LEFT JOIN dp_users u ON u.id=a.actor_id ORDER BY a.created_at DESC LIMIT 100");res.json({events:q.rows});
 });
 const port=process.env.PORT||3000;
-initDb().then(()=>app.listen(port,"0.0.0.0",()=>console.log("DAVOMAT PRO listening on "+port))).catch(err=>{console.error("Database initialization failed:",err);process.exit(1);});
+initDb().then(()=>app.listen(port,"0.0.0.0",()=>{console.log("DAVOMAT PRO listening on "+port);require("./telegram-bot")(pool);})).catch(err=>{console.error("Database initialization failed:",err);process.exit(1);});
