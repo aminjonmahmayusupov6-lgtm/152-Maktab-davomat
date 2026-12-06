@@ -50,7 +50,7 @@ module.exports = function startTelegramBot(pool) {
   async function send(chatId, text) { return call("sendMessage", { chat_id: chatId, text }); }
   async function askClass(chatId) {
     sessions.set(chatId, { step: "class" });
-    await send(chatId, "🏫 O‘quvchining sinfini kiriting.\nMasalan: 8-A\n\nMavjud sinflar: " + CLASSES.join(", ") + "\n\nBekor qilish: /cancel");
+    await send(chatId, "🏫 O‘quvchining sinfini kiriting.\n\nMavjud sinflar: " + CLASSES.join(", ") + "\n\nBekor qilish: /cancel");
   }
 
   async function findStudents(className, rawName) {
@@ -127,7 +127,7 @@ module.exports = function startTelegramBot(pool) {
         const cls = normalizeClass(text);
         if (!cls) { await send(chatId, "Sinf noto‘g‘ri. Masalan, 8-A shaklida kiriting."); return; }
         sessions.set(chatId, { step: "date", className: cls });
-        await send(chatId, "📅 Davomat sanasini kiriting.\nFormat: KK.OO.YYYY\nMasalan: 06.12.2026");
+        await send(chatId, "📅 Davomat sanasini kiriting.");
         return;
       }
       if (state.step === "date") {
