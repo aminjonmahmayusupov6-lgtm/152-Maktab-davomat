@@ -123,58 +123,6 @@ async function initDb() {
   await pool.query("UPDATE dp_students SET active=FALSE WHERE NOT (class_name = ANY($1))",[CLASSES]);
 }
 
-// DAVOMAT PRO AI yordamchisi — Cohere Chat API v2.
-const aiLimiter = rateLimit({ windowMs: 60 * 1000, limit: 12, standardHeaders: true, legacyHeaders: false });
-app.post("/api/help/chat", requireAuth, aiLimiter, async (req,res) => {
-  const apiKey = process.env.COHERE_API_KEY;
-  if (!apiKey) return res.status(503).json({ error: "Yordamchi hozircha ulanmagan. Administrator Render Environment bo‘limiga COHERE_API_KEY ni kiritsin." });
-  const incoming = Array.isArray(req.body.messages) ? req.body.messages.slice(-10) : [];
-  const systemInstruction =
-    "Sen DAVOMAT PRO platformasining o‘zbek tilida javob beradigan yordamchi AI botisan. " +
-    "Faqat platformadan foydalanish, login/parol, davomat belgilash, dars jadvali, hisobotlar va texnik muammolar bo‘yicha sodda, aniq ko‘rsatma ber. " +
-    "Platforma 152-maktab uchun, 5–11-sinflar, dushanbadan shanbagacha, 7 ta dars. Rollar: direktor, zavuch, fan o‘qituvchisi, sinf rahbari, o‘quvchi, ota-ona. " +
-    "Soatlik davomatni fan o‘qituvchisi, kunlik davomatni sinf rahbari belgilaydi. Sababli qoldirish sababsiz hisoblanmaydi. " +
-    "Foydalanuvchidan parol, bir martalik kod, maxfiy kalit yoki shaxsiy ma’lumotlarni so‘rama. Davomatdagi aniq o‘quvchi ma’lumotlariga kirishing yo‘q; bunday ma’lumotlarni ko‘ra olishingni da’vo qilma. " +
-    "Noma’lum narsani to‘qima; zarur bo‘lsa direktor yoki zavuchga murojaat qilishni ayt. Javoblarni qisqa, xushmuomala va o‘zbek lotin yozuvida ber.";
-  const messages = [{ role: "system", content: systemInstruction }];
-  for (const m of incoming) {
-    const content = clean(m.text).slice(0, 2000);
-    if (!content) continue;
-    messages.push({ role: m.role === "model" || m.role === "assistant" ? "assistant" : "user", content });
-  }
-  if (messages.length < 2 || messages[messages.length-1].role !== "user") {
-    return res.status(400).json({ error: "Savolingizni yozing." });
-  }
-  try {
-    const response = await fetch("https://api.cohere.com/v2/chat", {
-      method: "POST",
-      headers: {
-        "Authorization": `Bearer ${apiKey}`,
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        model: "command-a-03-2025",
-        messages,
-        max_tokens: 700
-      })
-    });
-    const data = await response.json();
-    if (!response.ok) {
-      console.error("Cohere API error:", data?.message || data?.error || response.status);
-      return res.status(502).json({ error: "Cohere yordamchi javob bera olmadi. Administrator Cohere API kaliti va hisob holatini tekshirsin." });
-    }
-    const answer = data.message?.content
-      ?.map(part => part.text || "")
-      .join("")
-      .trim();
-    if (!answer) return res.status(502).json({ error: "Cohere javob qaytarmadi. Qayta urinib ko‘ring." });
-    res.json({ answer });
-  } catch (err) {
-    console.error("Cohere connection error:", err.message);
-    return res.status(502).json({ error: "Cohere bilan bog‘lanib bo‘lmadi. Keyinroq urinib ko‘ring." });
-  }
-});
-
 app.get("/health",(req,res)=>res.json({ok:true,app:"DAVOMAT PRO",school:"152-maktab"}));
 app.get("/api/setup-status",async(req,res)=>{const q=await pool.query("SELECT EXISTS(SELECT 1 FROM dp_users WHERE role='director') AS ready");res.json({needsSetup:!q.rows[0].ready});});
 app.post("/api/setup",loginLimiter,async(req,res)=>{
