@@ -138,7 +138,7 @@ module.exports = function startTelegramBot(pool) {
           return;
         }
         sessions.set(chatId, { step: "name", className: state.className, date });
-        await send(chatId, "👤 Endi o‘quvchining ism-familiyasini to‘liq kiriting.\nMasalan: Ziyodullayev Musurmon");
+        await send(chatId, "👤 Endi o‘quvchining ism-familiyasini to‘liq kiriting.\nMasalan: Ali Valiyev");
         return;
       }
       if (state.step === "choose") {
