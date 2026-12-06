@@ -123,53 +123,55 @@ async function initDb() {
   await pool.query("UPDATE dp_students SET active=FALSE WHERE NOT (class_name = ANY($1))",[CLASSES]);
 }
 
-// DAVOMAT PRO AI yordamchisi — Experiential Labs (OpenAI-compatible gateway).
+// DAVOMAT PRO AI yordamchisi — Google Gemini 3 Flash.
 const aiLimiter = rateLimit({ windowMs: 60 * 1000, limit: 12, standardHeaders: true, legacyHeaders: false });
 app.post("/api/help/chat", requireAuth, aiLimiter, async (req,res) => {
-  const apiKey = process.env.EXPLABS_API_KEY;
-  if (!apiKey) return res.status(503).json({ error: "AI hozircha ulanmagan. Administrator Render sozlamalarida EXPLABS_API_KEY ni maxfiy Environment Variable sifatida kiritsin." });
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) return res.status(503).json({ error: "AI hozircha ulanmagan. Administrator Render Environment bo‘limiga GEMINI_API_KEY ni kiritsin." });
   const incoming = Array.isArray(req.body.messages) ? req.body.messages.slice(-10) : [];
-  const messages = [{
-    role: "system",
-    content:
-      "Sen DAVOMAT PRO platformasining o'zbek tilida javob beradigan yordamchi AI botisan. " +
-      "Faqat platformadan foydalanish, login/parol, davomat belgilash, dars jadvali, hisobotlar va texnik muammolar bo'yicha sodda, aniq ko'rsatma ber. " +
-      "Platforma 152-maktab uchun, 5–11-sinflar, dushanbadan shanbagacha, 7 ta dars. Rollar: direktor, zavuch, fan o'qituvchisi, sinf rahbari, o'quvchi, ota-ona. " +
-      "Soatlik davomatni fan o'qituvchisi, kunlik davomatni sinf rahbari belgilaydi. Sababli qoldirish sababsiz hisoblanmaydi. " +
-      "Foydalanuvchidan parol, bir martalik kod, maxfiy kalit yoki shaxsiy ma'lumotlarni so'rama. Davomatdagi aniq o'quvchi ma'lumotlariga kirishing yo'q; bunday ma'lumotlarni ko'ra olishingni da'vo qilma. " +
-      "Noma'lum narsani to'qima; zarur bo'lsa direktor yoki zavuchga murojaat qilishni ayt. Javoblarni qisqa, xushmuomala va o'zbek lotin yozuvida ber."
-  }];
+  const systemInstruction =
+    "Sen DAVOMAT PRO platformasining o‘zbek tilida javob beradigan yordamchi AI botisan. " +
+    "Faqat platformadan foydalanish, login/parol, davomat belgilash, dars jadvali, hisobotlar va texnik muammolar bo‘yicha sodda, aniq ko‘rsatma ber. " +
+    "Platforma 152-maktab uchun, 5–11-sinflar, dushanbadan shanbagacha, 7 ta dars. Rollar: direktor, zavuch, fan o‘qituvchisi, sinf rahbari, o‘quvchi, ota-ona. " +
+    "Soatlik davomatni fan o‘qituvchisi, kunlik davomatni sinf rahbari belgilaydi. Sababli qoldirish sababsiz hisoblanmaydi. " +
+    "Foydalanuvchidan parol, bir martalik kod, maxfiy kalit yoki shaxsiy ma’lumotlarni so‘rama. Davomatdagi aniq o‘quvchi ma’lumotlariga kirishing yo‘q; bunday ma’lumotlarni ko‘ra olishingni da’vo qilma. " +
+    "Noma’lum narsani to‘qima; zarur bo‘lsa direktor yoki zavuchga murojaat qilishni ayt. Javoblarni qisqa, xushmuomala va o‘zbek lotin yozuvida ber.";
+  const contents = [];
   for (const m of incoming) {
     const content = clean(m.text).slice(0, 2000);
     if (!content) continue;
-    messages.push({ role: m.role === "model" || m.role === "assistant" ? "assistant" : "user", content });
+    contents.push({ role: m.role === "model" || m.role === "assistant" ? "model" : "user", parts: [{ text: content }] });
   }
-  if (messages.length < 2 || messages[messages.length-1].role !== "user") {
+  if (contents.length < 1 || contents[contents.length-1].role !== "user") {
     return res.status(400).json({ error: "Savolingizni yozing." });
   }
   try {
-    const response = await fetch("https://api.experientiallabs.ai/v1/chat/completions", {
+    const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent", {
       method: "POST",
       headers: {
-        "Authorization": "Bearer " + apiKey,
+        "x-goog-api-key": apiKey,
         "Content-Type": "application/json"
       },
       body: JSON.stringify({
-        model: "gpt-6-luna",
-        messages
+        systemInstruction: { parts: [{ text: systemInstruction }] },
+        contents,
+        generationConfig: { maxOutputTokens: 700 }
       })
     });
     const data = await response.json();
     if (!response.ok) {
-      console.error("Experiential API error:", data?.error?.message || response.status);
-      return res.status(502).json({ error: "Luna AI so'rovni bajara olmadi. Administrator API hisobining faolligi va limitlarini tekshirsin." });
+      console.error("Gemini API error:", data?.error?.message || response.status);
+      return res.status(502).json({ error: "Gemini 3 Flash so‘rovni bajara olmadi. Administrator API kaliti va limitlarini tekshirsin." });
     }
-    const answer = data.choices?.[0]?.message?.content?.trim();
-    if (!answer) return res.status(502).json({ error: "Luna AI javob qaytarmadi. Qayta urinib ko‘ring." });
+    const answer = data.candidates?.[0]?.content?.parts
+      ?.map(part => part.text || "")
+      .join("")
+      .trim();
+    if (!answer) return res.status(502).json({ error: "Gemini 3 Flash javob qaytarmadi. Qayta urinib ko‘ring." });
     res.json({ answer });
   } catch (err) {
-    console.error("Luna AI connection error:", err.message);
-    return res.status(502).json({ error: "Luna AI bilan bog‘lanib bo‘lmadi. Keyinroq urinib ko‘ring." });
+    console.error("Gemini connection error:", err.message);
+    return res.status(502).json({ error: "Gemini bilan bog‘lanib bo‘lmadi. Keyinroq urinib ko‘ring." });
   }
 });
 
