@@ -123,11 +123,11 @@ async function initDb() {
   await pool.query("UPDATE dp_students SET active=FALSE WHERE NOT (class_name = ANY($1))",[CLASSES]);
 }
 
-// DAVOMAT PRO AI yordamchisi — Google Gemini 3 Flash.
+// DAVOMAT PRO AI yordamchisi — Cohere Chat API v2.
 const aiLimiter = rateLimit({ windowMs: 60 * 1000, limit: 12, standardHeaders: true, legacyHeaders: false });
 app.post("/api/help/chat", requireAuth, aiLimiter, async (req,res) => {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) return res.status(503).json({ error: "AI hozircha ulanmagan. Administrator Render Environment bo‘limiga GEMINI_API_KEY ni kiritsin." });
+  const apiKey = process.env.COHERE_API_KEY;
+  if (!apiKey) return res.status(503).json({ error: "Yordamchi hozircha ulanmagan. Administrator Render Environment bo‘limiga COHERE_API_KEY ni kiritsin." });
   const incoming = Array.isArray(req.body.messages) ? req.body.messages.slice(-10) : [];
   const systemInstruction =
     "Sen DAVOMAT PRO platformasining o‘zbek tilida javob beradigan yordamchi AI botisan. " +
@@ -136,42 +136,42 @@ app.post("/api/help/chat", requireAuth, aiLimiter, async (req,res) => {
     "Soatlik davomatni fan o‘qituvchisi, kunlik davomatni sinf rahbari belgilaydi. Sababli qoldirish sababsiz hisoblanmaydi. " +
     "Foydalanuvchidan parol, bir martalik kod, maxfiy kalit yoki shaxsiy ma’lumotlarni so‘rama. Davomatdagi aniq o‘quvchi ma’lumotlariga kirishing yo‘q; bunday ma’lumotlarni ko‘ra olishingni da’vo qilma. " +
     "Noma’lum narsani to‘qima; zarur bo‘lsa direktor yoki zavuchga murojaat qilishni ayt. Javoblarni qisqa, xushmuomala va o‘zbek lotin yozuvida ber.";
-  const contents = [];
+  const messages = [{ role: "system", content: systemInstruction }];
   for (const m of incoming) {
     const content = clean(m.text).slice(0, 2000);
     if (!content) continue;
-    contents.push({ role: m.role === "model" || m.role === "assistant" ? "model" : "user", parts: [{ text: content }] });
+    messages.push({ role: m.role === "model" || m.role === "assistant" ? "assistant" : "user", content });
   }
-  if (contents.length < 1 || contents[contents.length-1].role !== "user") {
+  if (messages.length < 2 || messages[messages.length-1].role !== "user") {
     return res.status(400).json({ error: "Savolingizni yozing." });
   }
   try {
-    const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent", {
+    const response = await fetch("https://api.cohere.com/v2/chat", {
       method: "POST",
       headers: {
-        "x-goog-api-key": apiKey,
+        "Authorization": `Bearer ${apiKey}`,
         "Content-Type": "application/json"
       },
       body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemInstruction }] },
-        contents,
-        generationConfig: { maxOutputTokens: 700 }
+        model: "command-a-03-2025",
+        messages,
+        max_tokens: 700
       })
     });
     const data = await response.json();
     if (!response.ok) {
-      console.error("Gemini API error:", data?.error?.message || response.status);
-      return res.status(502).json({ error: "Gemini 3 Flash so‘rovni bajara olmadi. Administrator API kaliti va limitlarini tekshirsin." });
+      console.error("Cohere API error:", data?.message || data?.error || response.status);
+      return res.status(502).json({ error: "Cohere yordamchi javob bera olmadi. Administrator Cohere API kaliti va hisob holatini tekshirsin." });
     }
-    const answer = data.candidates?.[0]?.content?.parts
+    const answer = data.message?.content
       ?.map(part => part.text || "")
       .join("")
       .trim();
-    if (!answer) return res.status(502).json({ error: "Gemini 3 Flash javob qaytarmadi. Qayta urinib ko‘ring." });
+    if (!answer) return res.status(502).json({ error: "Cohere javob qaytarmadi. Qayta urinib ko‘ring." });
     res.json({ answer });
   } catch (err) {
-    console.error("Gemini connection error:", err.message);
-    return res.status(502).json({ error: "Gemini bilan bog‘lanib bo‘lmadi. Keyinroq urinib ko‘ring." });
+    console.error("Cohere connection error:", err.message);
+    return res.status(502).json({ error: "Cohere bilan bog‘lanib bo‘lmadi. Keyinroq urinib ko‘ring." });
   }
 });
 
