@@ -193,6 +193,33 @@ app.post("/api/students/:id/credentials",requireAuth,allow("director","zavuch"),
 app.get("/api/accounts",requireAuth,allow("director","zavuch"),async(req,res)=>{
   const q=await pool.query("SELECT id,username,role,created_at FROM dp_users WHERE role<>'student' ORDER BY role,username");res.json({accounts:q.rows});
 });
+app.delete("/api/accounts/:id",requireAuth,allow("director","zavuch"),async(req,res)=>{
+  const id=Number(req.params.id);
+  if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({error:"Hisob ID noto‘g‘ri"});
+  if(id===req.session.user.id)return res.status(400).json({error:"O‘zingizning hisobingizni o‘chira olmaysiz"});
+  const target=await pool.query("SELECT id,username,role FROM dp_users WHERE id=$1 AND role<>'student'",[id]);
+  if(!target.rowCount)return res.status(404).json({error:"Xodim hisobi topilmadi"});
+  if(target.rows[0].role==="director")return res.status(403).json({error:"Direktor hisobini bu bo‘limdan o‘chirib bo‘lmaydi"});
+  const [schedule,subjects,homeroom,created]=await Promise.all([
+    pool.query("SELECT 1 FROM dp_schedule WHERE teacher_id=$1 LIMIT 1",[id]),
+    pool.query("SELECT 1 FROM dp_subjects WHERE teacher_id=$1 LIMIT 1",[id]),
+    pool.query("SELECT 1 FROM dp_homerooms WHERE teacher_id=$1 LIMIT 1",[id]),
+    pool.query("SELECT 1 FROM dp_alert_tasks WHERE created_by=$1 LIMIT 1",[id])
+  ]);
+  if(schedule.rowCount||subjects.rowCount||homeroom.rowCount||created.rowCount)
+    return res.status(409).json({error:"Bu xodim jadval, fan, sinf rahbarligi yoki ogohlantirish topshirig‘iga biriktirilgan. Avval bog‘langan ma’lumotlarni boshqaruv bo‘limida yangilang."});
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    await client.query("UPDATE dp_alert_tasks SET assigned_to=NULL WHERE assigned_to=$1",[id]);
+    await client.query("DELETE FROM dp_parent_links WHERE parent_id=$1",[id]);
+    await client.query("UPDATE dp_audit SET actor_id=NULL WHERE actor_id=$1",[id]);
+    await client.query("DELETE FROM dp_users WHERE id=$1",[id]);
+    await client.query("COMMIT");
+    await audit(req.session.user.id,"account_deleted",{accountId:id,username:target.rows[0].username,role:target.rows[0].role});
+    res.json({ok:true});
+  }catch(e){await client.query("ROLLBACK");throw e;}finally{client.release();}
+});
 app.get("/api/subjects",requireAuth,allow("director","zavuch","teacher"),async(req,res)=>{
   const q=await pool.query("SELECT s.id,s.name,s.teacher_id,u.username FROM dp_subjects s JOIN dp_users u ON u.id=s.teacher_id ORDER BY s.name");
   res.json({subjects:q.rows});
