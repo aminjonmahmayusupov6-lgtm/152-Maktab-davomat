@@ -213,6 +213,7 @@ app.delete("/api/accounts/:id",requireAuth,allow("director","zavuch"),async(req,
     await client.query("BEGIN");
     await client.query("UPDATE dp_alert_tasks SET assigned_to=NULL WHERE assigned_to=$1",[id]);
     await client.query("DELETE FROM dp_parent_links WHERE parent_id=$1",[id]);
+    await client.query("DELETE FROM davomat_pro_sessions WHERE sess->'user'->>'id'=$1",[String(id)]);
     await client.query("UPDATE dp_audit SET actor_id=NULL WHERE actor_id=$1",[id]);
     await client.query("DELETE FROM dp_users WHERE id=$1",[id]);
     await client.query("COMMIT");
