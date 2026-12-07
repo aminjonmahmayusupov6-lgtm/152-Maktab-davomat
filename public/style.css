@@ -12,3 +12,6 @@
 /* Employee account removal action */
 .btn.danger{background:rgba(239,68,68,.12);border:1px solid rgba(239,68,68,.35);color:#f87171}
 .btn.danger:hover{background:rgba(239,68,68,.2)}
+
+/* Password visibility toggle */
+.password-wrap{position:relative;display:flex;align-items:center}.password-wrap input{padding-right:48px}.password-toggle{position:absolute;right:7px;top:50%;transform:translateY(-50%);width:34px;height:34px;display:grid;place-items:center;border:0;border-radius:8px;background:transparent;color:#9bb9df;cursor:pointer;font-size:17px}.password-toggle:hover{background:#1b2e4c;color:#fff}.password-toggle:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
